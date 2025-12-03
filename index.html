@@ -685,7 +685,7 @@
         // CONFIGURATION: Add your Qualtrics survey URL here
         // Replace with your full Qualtrics survey URL (including https://)
         // The reasons will be automatically appended as query parameters: ?reason1=...&reason2=...&reason3=...
-        const QUALTRICS_URL = 'https://baylor.az1.qualtrics.com/jfe/form/YOUR_SURVEY_ID_HERE';
+        const QUALTRICS_URL = 'https://baylor.qualtrics.com/jfe/form/SV_2h5TNwKFbxpCQhE';
 
         function submitReasons() {
             const reason1 = document.getElementById('reason1').value;
@@ -696,7 +696,7 @@
             saveReasonsLocally(reason1, reason2, reason3);
             
             // Open Qualtrics in new tab with reasons as query parameters
-            if (QUALTRICS_URL !== 'https://baylor.qualtrics.com/jfe/form/SV_2h5TNwKFbxpCQhE') {
+            if (QUALTRICS_URL == 'https://baylor.qualtrics.com/jfe/form/SV_2h5TNwKFbxpCQhE') {
                 submitToQualtrics(reason1, reason2, reason3);
             } else {
                 // If Qualtrics URL not configured, just show confirmation
