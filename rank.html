@@ -262,13 +262,9 @@
         <div id="reasonsSection">
             <h3 id="reasonsQuestion"></h3>
             <div class="reason-fields">
-                <div><label for="reason1">Reason 1:</label><input type="text" id="reason1"></div>
-                <div><label for="reason2">Reason 2:</label><input type="text" id="reason2"></div>
-                <div><label for="reason3">Reason 3:</label><input type="text" id="reason3"></div>
-                <button onclick="submitReasons()" style="margin-top:10px;">Submit Reasons</button>
-                <div id="submitConfirmation" style="display:none; text-align:center; color:#667eea; font-weight:bold; margin-top:10px;">
-                    ✓ Your responses have been recorded. Thank you!
-                </div>
+                <div><label for="reason1">Reason 1:</label><input type="text" id="reason1" oninput="saveCurrentReasons()"></div>
+                <div><label for="reason2">Reason 2:</label><input type="text" id="reason2" oninput="saveCurrentReasons()"></div>
+                <div><label for="reason3">Reason 3:</label><input type="text" id="reason3" oninput="saveCurrentReasons()"></div>
             </div>
         </div>
 
@@ -290,6 +286,10 @@
         </div>
         <div class="button-group">
             <button class="btn-secondary" onclick="resetAll()">Start Over</button>
+            <button onclick="submitAllResponses()">Submit Results to Qualtrics</button>
+        </div>
+        <div id="qualtricsConfirmation" style="display:none; text-align:center; color:#667eea; font-weight:bold; margin-top:10px;">
+            Qualtrics opened in a new tab. Complete the survey there to record your response.
         </div>
     </div>
 </div>
@@ -297,9 +297,8 @@
 <script>
     // ===================== CONFIGURATION =====================
     // Replace with your full Qualtrics survey URL (including https://).
-    // Query parameters added: topic, r, reason1, reason2, reason3
+    // Query parameters include topics plus {topic}_r and {topic}_reason1-3 for each category.
     const QUALTRICS_URL = 'https://baylor.qualtrics.com/jfe/form/SV_2h5TNwKFbxpCQhE';
-    const QUALTRICS_PLACEHOLDER = 'https://baylor.az1.qualtrics.com/jfe/form/YOUR_SURVEY_ID_HERE';
 
     const MIN_TOPICS = 2;
     const MAX_TOPICS = 3;
@@ -690,8 +689,7 @@
 
         rounds[currentTopic] = {
             r, r2, valid,
-            reasons: prev ? prev.reasons : { 1: '', 2: '', 3: '' },
-            submitted: prev ? prev.submitted : false
+            reasons: prev ? prev.reasons : { 1: '', 2: '', 3: '' }
         };
 
         if (valid) {
@@ -710,14 +708,13 @@
 
         const weak = valid && r < 0.5;
         $('weakCorrelationInfo').style.display = weak ? 'block' : 'none';
-        $('reasonsSection').style.display = weak ? 'block' : 'none';
+        $('reasonsSection').style.display = 'block';
         $('reasonsQuestion').textContent = t.reasonsQuestion;
 
         const saved = rounds[currentTopic];
         $('reason1').value = saved.reasons[1];
         $('reason2').value = saved.reasons[2];
         $('reason3').value = saved.reasons[3];
-        $('submitConfirmation').style.display = saved.submitted ? 'block' : 'none';
 
         const isLast = topicIndex >= selectedTopics.length - 1;
         $('nextBtn').textContent = isLast
@@ -762,11 +759,7 @@
 
     // ===================== NAVIGATION BETWEEN TOPICS =====================
     function nextTopic() {
-        const rd = rounds[currentTopic];
-        const reasonsShown = $('reasonsSection').style.display === 'block';
-        if (reasonsShown && rd && !rd.submitted) {
-            if (!confirm("You haven't submitted your reasons for this topic yet. Continue anyway?")) return;
-        }
+        saveCurrentReasons();
         if (topicIndex >= selectedTopics.length - 1) {
             showSummary();
         } else {
@@ -838,38 +831,46 @@
     }
 
     // ===================== REASONS / SUBMISSION =====================
-    function submitReasons() {
-        const reasons = {
+    function saveCurrentReasons() {
+        const rd = rounds[currentTopic];
+        if (!rd) return;
+        rd.reasons = {
             1: $('reason1').value,
             2: $('reason2').value,
             3: $('reason3').value
         };
-        const rd = rounds[currentTopic];
-        rd.reasons = reasons;
-        rd.submitted = true;
-
-        saveReasonsLocally(currentTopic, rd.r, reasons);
-
-        if (QUALTRICS_URL !== QUALTRICS_PLACEHOLDER) {
-            const params = new URLSearchParams({
-                topic: currentTopic,
-                r: rd.valid ? rd.r.toFixed(3) : '',
-                reason1: reasons[1],
-                reason2: reasons[2],
-                reason3: reasons[3]
-            });
-            const sep = QUALTRICS_URL.includes('?') ? '&' : '?';
-            window.open(`${QUALTRICS_URL}${sep}${params.toString()}`, '_blank');
-        }
-        $('submitConfirmation').style.display = 'block';
     }
 
-    function saveReasonsLocally(topic, r, reasons) {
+    function submitAllResponses() {
+        saveCurrentReasons();
+        const params = new URLSearchParams({ topics: selectedTopics.join(',') });
+        Object.keys(TOPICS).forEach(topic => {
+            const rd = rounds[topic];
+            params.set(`${topic}_r`, rd && rd.valid ? rd.r.toFixed(3) : '');
+            [1, 2, 3].forEach(number => {
+                params.set(`${topic}_reason${number}`, rd ? rd.reasons[number] : '');
+            });
+        });
+        saveResponsesLocally();
+        const sep = QUALTRICS_URL.includes('?') ? '&' : '?';
+        window.open(`${QUALTRICS_URL}${sep}${params.toString()}`, '_blank');
+        $('qualtricsConfirmation').style.display = 'block';
+    }
+
+    function saveResponsesLocally() {
         try {
             const list = JSON.parse(localStorage.getItem('attitudeBehaviorResponses') || '[]');
+            const responses = {};
+            selectedTopics.forEach(topic => {
+                const rd = rounds[topic];
+                responses[topic] = {
+                    r: rd.r === null ? null : Number(rd.r.toFixed(3)),
+                    reasons: { ...rd.reasons }
+                };
+            });
             list.push({
-                topic, r: r === null ? null : Number(r.toFixed(3)),
-                reason1: reasons[1], reason2: reasons[2], reason3: reasons[3],
+                topics: selectedTopics.slice(),
+                responses,
                 timestamp: new Date().toISOString()
             });
             localStorage.setItem('attitudeBehaviorResponses', JSON.stringify(list));
@@ -883,8 +884,17 @@
         const list = JSON.parse(localStorage.getItem('attitudeBehaviorResponses') || '[]');
         if (!list.length) { console.log('No responses yet.'); return; }
         list.forEach((x, i) => {
-            console.log(`--- Response ${i + 1} [${x.topic}] r=${x.r} (${x.timestamp}) ---`);
-            console.log('1:', x.reason1); console.log('2:', x.reason2); console.log('3:', x.reason3);
+            const topics = x.topics || (x.topic ? [x.topic] : []);
+            console.log(`--- Response ${i + 1} [${topics.join(', ')}] (${x.timestamp}) ---`);
+            if (x.responses) {
+                Object.entries(x.responses).forEach(([topic, response]) => {
+                    console.log(`${topic} (r=${response.r}):`, response.reasons);
+                });
+            } else {
+                console.log(`${x.topic} (r=${x.r}):`, {
+                    1: x.reason1, 2: x.reason2, 3: x.reason3
+                });
+            }
         });
     };
     window.clearAllResponses = function () {
