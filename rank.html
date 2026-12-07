@@ -1,0 +1,912 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Attitudes vs. Behavior Ranker</title>
+<style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        min-height: 100vh;
+        padding: 20px;
+    }
+    .container {
+        max-width: 1000px;
+        margin: 0 auto;
+        background: white;
+        border-radius: 20px;
+        padding: 40px;
+        box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+    }
+    h1 { color: #333; margin-bottom: 10px; text-align: center; }
+    .subtitle { text-align: center; color: #666; margin-bottom: 30px; }
+    .progress { text-align: center; color: #764ba2; font-weight: bold; font-size: 14px; margin-bottom: 8px; letter-spacing: 0.5px; text-transform: uppercase; }
+    .screen { display: none; }
+    .screen.active { display: block; }
+
+    /* ---------- Topic selection ---------- */
+    .topic-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+        gap: 18px;
+        margin-top: 10px;
+    }
+    .topic-card {
+        position: relative;
+        background: #f9f9f9;
+        border: 3px solid #e0e0e0;
+        border-radius: 14px;
+        padding: 22px 16px;
+        text-align: center;
+        cursor: pointer;
+        transition: all 0.25s;
+        user-select: none;
+    }
+    .topic-card:hover { transform: translateY(-3px); box-shadow: 0 6px 18px rgba(0,0,0,0.15); }
+    .topic-card.selected { border-color: #667eea; background: #eef0ff; }
+    .topic-card .emoji { font-size: 38px; }
+    .topic-card .tname { font-weight: bold; margin: 8px 0 4px; color: #333; }
+    .topic-card .tblurb { font-size: 13px; color: #777; }
+    .topic-card .badge {
+        position: absolute; top: 10px; right: 10px;
+        background: #667eea; color: white; border-radius: 12px;
+        padding: 2px 10px; font-size: 12px; font-weight: bold; display: none;
+    }
+    .topic-card.selected .badge { display: block; }
+    .select-msg { text-align: center; margin-top: 20px; color: #666; min-height: 22px; }
+
+    /* ---------- Ranking ---------- */
+    .stores-pool {
+        background: #f5f5f5;
+        border: 2px dashed #ccc;
+        border-radius: 10px;
+        padding: 20px;
+        margin-bottom: 30px;
+        min-height: 120px;
+    }
+    .stores-pool h3 { color: #666; margin-bottom: 15px; }
+    .stores-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        gap: 15px;
+        min-height: 60px;
+    }
+    .store-item {
+        background: white;
+        border: 2px solid #ddd;
+        border-left-width: 6px;
+        border-radius: 10px;
+        padding: 15px;
+        text-align: center;
+        cursor: move;
+        transition: all 0.3s;
+        user-select: none;
+    }
+    .store-item:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
+    .store-item.dragging { opacity: 0.5; }
+    .store-name { font-weight: bold; color: #333; font-size: 14px; }
+    .store-note { font-size: 10px; color: #888; margin-top: 5px; }
+
+    .zones-main {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 10px 15px;
+    }
+    .zones-main.two-col {
+        grid-template-columns: 1fr 1fr;
+        grid-auto-flow: column;
+        grid-template-rows: repeat(var(--rows), auto);
+    }
+    @media (max-width: 700px) {
+        .zones-main.two-col { grid-template-columns: 1fr; grid-auto-flow: row; grid-template-rows: none; }
+        .container { padding: 22px; }
+    }
+    .rank-zone {
+        background: #fff;
+        border: 2px solid #e0e0e0;
+        border-radius: 10px;
+        padding: 10px;
+        min-height: 50px;
+    }
+    .rank-zone.drag-over { background: #e3f2fd; border-color: #2196F3; }
+    .rank-header { display: flex; align-items: center; margin-bottom: 8px; }
+    .rank-number {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: white;
+        width: 35px; height: 35px;
+        border-radius: 50%;
+        display: flex; align-items: center; justify-content: center;
+        font-weight: bold; font-size: 16px;
+        margin-right: 10px;
+        flex-shrink: 0;
+    }
+    .rank-items { display: flex; flex-wrap: wrap; gap: 8px; }
+    .rank-items .store-item { padding: 8px 12px; font-size: 13px; }
+    .rank-items .store-item .store-name { font-size: 13px; }
+    .rank-items .store-item .store-note { display: none; }
+    .na-zone { background: #fafafa; border-color: #bbb; margin-top: 10px; }
+    .na-zone .rank-number { background: #999; }
+
+    /* ---------- Frequency ---------- */
+    .frequency-form { display: grid; gap: 14px; }
+    .frequency-item {
+        display: flex; align-items: center; justify-content: space-between;
+        padding: 14px 15px; background: #f9f9f9; border-radius: 10px; gap: 12px;
+    }
+    .frequency-item label { font-weight: 500; color: #333; }
+    .frequency-item input {
+        width: 100px; padding: 8px;
+        border: 2px solid #ddd; border-radius: 5px; font-size: 16px; flex-shrink: 0;
+    }
+
+    /* ---------- Results ---------- */
+    .results-grid { display: grid; gap: 20px; margin-bottom: 30px; }
+    .result-card { background: #f9f9f9; border-radius: 10px; padding: 20px; }
+    .result-card h3 { color: #667eea; margin-bottom: 15px; }
+    .result-row {
+        display: flex; justify-content: space-between; gap: 12px;
+        padding: 10px; background: white; border-radius: 5px; margin-bottom: 8px;
+    }
+    .correlation-box {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: white; padding: 30px; border-radius: 15px;
+        text-align: center; margin-top: 20px;
+    }
+    .correlation-value { font-size: 36px; font-weight: bold; margin: 10px 0; }
+    .correlation-interpretation { font-size: 18px; opacity: 0.9; }
+
+    #reasonsSection { display: none; margin-top: 30px; background: #f9f9f9; padding: 30px; border-radius: 15px; }
+    #reasonsSection h3 { color: #667eea; margin-bottom: 20px; font-size: 22px; }
+    #reasonsSection label { display: block; margin-bottom: 5px; font-weight: 500; color: #555; }
+    #reasonsSection input[type=text] {
+        width: 100%; padding: 12px; border: 2px solid #ddd; border-radius: 8px; font-size: 15px;
+    }
+    .reason-fields { display: grid; gap: 15px; }
+
+    /* ---------- Summary ---------- */
+    .summary-round { background: #f9f9f9; border-radius: 12px; padding: 20px; margin-bottom: 18px; }
+    .summary-round h3 { color: #667eea; margin-bottom: 10px; }
+    .summary-stats { display: flex; gap: 30px; flex-wrap: wrap; margin-bottom: 10px; font-size: 16px; color: #333; }
+    .summary-reasons { margin-top: 10px; padding-left: 20px; color: #444; }
+    .summary-reasons li { margin-bottom: 4px; }
+
+    button {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: white; border: none; padding: 15px 40px;
+        border-radius: 10px; font-size: 16px; font-weight: bold;
+        cursor: pointer; transition: all 0.3s;
+        display: block; margin: 30px auto 0;
+    }
+    button:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(102,126,234,0.4); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .button-group { display: flex; gap: 15px; justify-content: center; flex-wrap: wrap; margin-top: 30px; }
+    .button-group button { margin: 0; }
+    .btn-secondary { background: #888; }
+</style>
+</head>
+<body>
+<div class="container">
+
+    <!-- Screen: Topic selection -->
+    <div class="screen active" id="introScreen">
+        <h1>🧠 Attitudes vs. Behavior</h1>
+        <p class="subtitle">Choose <strong>2 or 3</strong> of the 4 topics below. You'll rank the options, tell us how often you actually do/watch/visit them, and see how well your opinions predict your behavior.</p>
+        <div class="topic-grid" id="topicGrid"></div>
+        <div class="select-msg" id="selectMsg"></div>
+        <button id="startBtn" onclick="beginSession()" disabled>Start →</button>
+    </div>
+
+    <!-- Screen: Ranking -->
+    <div class="screen" id="rankingScreen">
+        <div class="progress" id="rankProgress"></div>
+        <h1 id="rankTitle"></h1>
+        <p class="subtitle" id="rankSubtitle"></p>
+
+        <div class="stores-pool">
+            <h3>Available Options (Drag or Click to Rank)</h3>
+            <div class="stores-grid" id="storesPool"></div>
+        </div>
+
+        <div class="zones-main" id="zonesMain"></div>
+        <div class="rank-zone na-zone" id="naZone" data-rank="na">
+            <div class="rank-header"><div class="rank-number">?</div><span style="font-weight:bold;">Not Familiar / N/A</span></div>
+            <div class="rank-items"></div>
+        </div>
+
+        <button onclick="goToFrequency()">Next: How Often? →</button>
+    </div>
+
+    <!-- Screen: Frequency -->
+    <div class="screen" id="frequencyScreen">
+        <div class="progress" id="freqProgress"></div>
+        <h1>📊 How Often?</h1>
+        <p class="subtitle" id="freqSubtitle"></p>
+        <div class="frequency-form" id="frequencyForm"></div>
+        <div class="button-group">
+            <button class="btn-secondary" onclick="showScreen('rankingScreen')">← Back</button>
+            <button onclick="showResults()">See Results →</button>
+        </div>
+    </div>
+
+    <!-- Screen: Results -->
+    <div class="screen" id="resultsScreen">
+        <div class="progress" id="resultsProgress"></div>
+        <h1 id="resultsTitle">📈 Your Results</h1>
+        <p class="subtitle">Correlation between your rankings and your actual behavior</p>
+
+        <div class="results-grid">
+            <div class="result-card"><h3>Your Rankings</h3><div id="rankingResults"></div></div>
+            <div class="result-card"><h3 id="freqResultsTitle">Frequency</h3><div id="frequencyResults"></div></div>
+        </div>
+
+        <div class="correlation-box">
+            <div style="display:flex; justify-content:center; gap:50px; align-items:center; flex-wrap:wrap;">
+                <div>
+                    <div style="font-size:14px; opacity:0.9;">Correlation (r)</div>
+                    <div class="correlation-value" id="correlationValue">-</div>
+                </div>
+                <div>
+                    <div style="font-size:14px; opacity:0.9;">R²</div>
+                    <div class="correlation-value" id="rSquaredValue">-</div>
+                </div>
+            </div>
+            <div class="correlation-interpretation" id="correlationText"></div>
+            <div id="varianceExplained" style="margin-top:15px; font-size:16px; opacity:0.95;"></div>
+            <div id="weakCorrelationInfo" style="margin-top:20px; display:none; font-size:16px;">
+                This is consistent with research showing that attitudes often have a surprisingly WEAK relationship with behavior.
+            </div>
+        </div>
+
+        <div id="reasonsSection">
+            <h3 id="reasonsQuestion"></h3>
+            <div class="reason-fields">
+                <div><label for="reason1">Reason 1:</label><input type="text" id="reason1"></div>
+                <div><label for="reason2">Reason 2:</label><input type="text" id="reason2"></div>
+                <div><label for="reason3">Reason 3:</label><input type="text" id="reason3"></div>
+                <button onclick="submitReasons()" style="margin-top:10px;">Submit Reasons</button>
+                <div id="submitConfirmation" style="display:none; text-align:center; color:#667eea; font-weight:bold; margin-top:10px;">
+                    ✓ Your responses have been recorded. Thank you!
+                </div>
+            </div>
+        </div>
+
+        <div class="button-group">
+            <button class="btn-secondary" onclick="showScreen('frequencyScreen')">← Back</button>
+            <button id="nextBtn" onclick="nextTopic()">Next →</button>
+        </div>
+    </div>
+
+    <!-- Screen: Summary -->
+    <div class="screen" id="summaryScreen">
+        <h1>🎯 Your Summary</h1>
+        <p class="subtitle">Keep this page open so you can refer back to your results and reasons.</p>
+        <div id="summaryRounds"></div>
+        <div class="correlation-box" id="summaryAvgBox" style="display:none;">
+            <div style="font-size:14px; opacity:0.9;">Average correlation across your topics</div>
+            <div class="correlation-value" id="avgR">-</div>
+            <div class="correlation-interpretation" id="avgText"></div>
+        </div>
+        <div class="button-group">
+            <button class="btn-secondary" onclick="resetAll()">Start Over</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // ===================== CONFIGURATION =====================
+    // Replace with your full Qualtrics survey URL (including https://).
+    // Query parameters added: topic, r, reason1, reason2, reason3
+    const QUALTRICS_URL = 'https://baylor.az1.qualtrics.com/jfe/form/YOUR_SURVEY_ID_HERE';
+    const QUALTRICS_PLACEHOLDER = 'https://baylor.az1.qualtrics.com/jfe/form/YOUR_SURVEY_ID_HERE';
+
+    const MIN_TOPICS = 2;
+    const MAX_TOPICS = 3;
+
+    // ===================== TOPICS =====================
+    const TOPICS = {
+        grocery: {
+            emoji: '🛒', title: 'Grocery Store Ranker', label: 'Grocery Stores',
+            blurb: 'Costco, H-E-B, Aldi, campus stores & more',
+            noun: 'stores', behavior: 'grocery shopping habits', unit: 'visits',
+            rankSubtitle: 'Drag stores to rank them from best (#1) to worst (#7)',
+            freqSubtitle: 'How many times did you shop at each store in the past year?',
+            freqTitle: 'Shopping Frequency (Past Year)',
+            reasonsQuestion: "What are reasons why you don't go to the grocery stores you like best more often? Or why you do go to stores you don't like as much?",
+            items: [
+                { id: 'costco', name: 'Costco', color: '#e31837' },
+                { id: 'heb', name: 'H-E-B', color: '#e51937' },
+                { id: 'walmart', name: 'Walmart', color: '#0071ce' },
+                { id: 'traderjoes', name: "Trader Joe's", color: '#c8102e' },
+                { id: 'wholefoods', name: 'Whole Foods', color: '#00674b' },
+                { id: 'aldi', name: 'Aldi', color: '#00005f' },
+                { id: 'baylor', name: 'Baylor Stores', color: '#154734', note: '(e.g., The Store, Market @ Penland Crossroads, & any others on campus)' }
+            ]
+        },
+        christmas: {
+            emoji: '🎄', title: 'Christmas Movie Ranker', label: 'Christmas Movies',
+            blurb: 'Elf, Home Alone, The Grinch & more',
+            noun: 'movies', behavior: 'Christmas movie watching', unit: 'viewings',
+            rankSubtitle: 'Drag movies to rank them from best (#1) to worst (#11). If you have never seen one, put it in "Not Familiar / N/A."',
+            freqSubtitle: 'How many times did you watch each movie (all or most of it) in the past two years? A rough estimate is fine.',
+            freqTitle: 'Viewing Frequency (Past 2 Years)',
+            reasonsQuestion: "What are reasons why you don't watch the Christmas movies you like best more often? Or why do you watch movies you don't like as much?",
+            items: [
+                { id: 'elf', name: 'Elf', color: '#2e7d32' },
+                { id: 'homealone', name: 'Home Alone', color: '#c62828' },
+                { id: 'grinch', name: 'The Grinch', color: '#6a9f2e' },
+                { id: 'diehard', name: 'Die Hard', color: '#455a64' },
+                { id: 'christmasstory', name: 'A Christmas Story', color: '#b8860b' },
+                { id: 'polarexpress', name: 'The Polar Express', color: '#8b0000' },
+                { id: 'loveactually', name: 'Love Actually', color: '#d81b60' },
+                { id: 'vacation', name: "National Lampoon's Christmas Vacation", color: '#ad1457' },
+                { id: 'charliebrown', name: 'A Charlie Brown Christmas', color: '#e65100' },
+                { id: 'santaclause', name: 'The Santa Clause', color: '#d32f2f' },
+                { id: 'hallmark', name: 'Hallmark Christmas Movies (in general)', color: '#7b1fa2' }
+            ]
+        },
+        fastfood: {
+            emoji: '🍔', title: 'Fast Food Ranker', label: 'Fast Food',
+            blurb: 'Chick-fil-A, Whataburger, Chipotle & more',
+            noun: 'restaurants', behavior: 'fast food habits', unit: 'visits',
+            rankSubtitle: 'Drag restaurants to rank them from best (#1) to worst (#13)',
+            freqSubtitle: 'How many times did you eat at each restaurant in the past year? A rough estimate is fine.',
+            freqTitle: 'Visit Frequency (Past Year)',
+            reasonsQuestion: "What are reasons why you don't go to the fast food places you like best more often? Or why do you go to places you don't like as much?",
+            items: [
+                { id: 'cfa', name: 'Chick-fil-A', color: '#e51636' },
+                { id: 'whataburger', name: 'Whataburger', color: '#f26b21' },
+                { id: 'tacobell', name: 'Taco Bell', color: '#702082' },
+                { id: 'chipotle', name: 'Chipotle', color: '#a81612' },
+                { id: 'canes', name: "Raising Cane's", color: '#c8102e' },
+                { id: 'mcdonalds', name: "McDonald's", color: '#da291c' },
+                { id: 'starbucks', name: 'Starbucks', color: '#00704a' },
+                { id: 'cava', name: 'Cava', color: '#6f8f3d' },
+                { id: 'torchys', name: "Torchy's Tacos", color: '#c62828' },
+                { id: 'freddys', name: "Freddy's", color: '#1565c0' },
+                { id: 'sonic', name: 'Sonic', color: '#005eb8' },
+                { id: 'subway', name: 'Subway', color: '#008c45' },
+                { id: 'daveshotchicken', name: "Dave's Hot Chicken", color: '#b71c1c' }
+            ]
+        },
+        waco: {
+            emoji: '📍', title: 'Waco & Campus Ranker', label: 'Waco & Campus Options',
+            blurb: 'Magnolia, Cameron Park, Waco favorites & more',
+            noun: 'places and events', behavior: 'Waco and campus outings', unit: 'visits',
+            rankSubtitle: 'Drag places/events to rank them from best (#1) to worst (#12)',
+            freqSubtitle: 'How many times did you go to/attend each of these in the past year? A rough estimate is fine.',
+            freqTitle: 'Visit Frequency (Past Year)',
+            reasonsQuestion: "What are reasons why you don't go to the Waco and campus places you like best more often? Or why do you go to places you don't like as much?",
+            items: [
+                { id: 'silos', name: 'Magnolia Market at the Silos', color: '#5d4037' },
+                { id: 'silobaking', name: 'Silos Baking Company (cupcakes)', color: '#8d6e63' },
+                { id: 'table', name: 'Magnolia Table', color: '#6d4c41' },
+                { id: 'cameron', name: 'Cameron Park (trails & zoo)', color: '#2e7d32' },
+                { id: 'drpepper', name: 'Dr Pepper Museum', color: '#8b1a1a' },
+                { id: 'football', name: 'Baylor Football Games (McLane Stadium)', color: '#154734' },
+                { id: 'basketball', name: 'Baylor Basketball Games (Foster Pavilion)', color: '#1b5e20' },
+                { id: 'commongrounds', name: 'Common Grounds (coffee)', color: '#3e2723' },
+                { id: 'slc', name: 'Student Life Center (rec center)', color: '#154734' },
+                { id: 'milos', name: "Milo's", color: '#d84315' },
+                { id: 'cafehomestead', name: 'Cafe Homestead', color: '#795548' },
+                { id: 'kilwins', name: "Kilwin's (ice cream/fudge/desserts)", color: '#6d4c41' }
+            ]
+        }
+    };
+
+    // ===================== STATE =====================
+    let selectedTopics = [];       // in click order
+    let topicIndex = 0;
+    let currentTopic = null;
+    let currentData = {};          // itemId -> {name, rank, freq}
+    const rounds = {};             // topicId -> {r, r2, valid, reasons, submitted, ranked}
+    let draggedElement = null;
+
+    const $ = id => document.getElementById(id);
+
+    function showScreen(id) {
+        document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+        $(id).classList.add('active');
+        window.scrollTo(0, 0);
+    }
+
+    // ===================== TOPIC SELECTION =====================
+    function renderTopicCards() {
+        const grid = $('topicGrid');
+        grid.innerHTML = '';
+        Object.keys(TOPICS).forEach(id => {
+            const t = TOPICS[id];
+            const card = document.createElement('div');
+            card.className = 'topic-card';
+            card.dataset.topic = id;
+            card.innerHTML = '<div class="badge"></div><div class="emoji"></div><div class="tname"></div><div class="tblurb"></div>';
+            card.querySelector('.emoji').textContent = t.emoji;
+            card.querySelector('.tname').textContent = t.label;
+            card.querySelector('.tblurb').textContent = t.blurb;
+            card.addEventListener('click', () => toggleTopic(id));
+            grid.appendChild(card);
+        });
+        updateSelectionUI();
+    }
+
+    function toggleTopic(id) {
+        const i = selectedTopics.indexOf(id);
+        if (i >= 0) {
+            selectedTopics.splice(i, 1);
+        } else {
+            if (selectedTopics.length >= MAX_TOPICS) {
+                $('selectMsg').textContent = `You can pick at most ${MAX_TOPICS}. Click a selected topic to unselect it first.`;
+                return;
+            }
+            selectedTopics.push(id);
+        }
+        updateSelectionUI();
+    }
+
+    function updateSelectionUI() {
+        document.querySelectorAll('.topic-card').forEach(card => {
+            const idx = selectedTopics.indexOf(card.dataset.topic);
+            card.classList.toggle('selected', idx >= 0);
+            card.querySelector('.badge').textContent = idx >= 0 ? `#${idx + 1}` : '';
+        });
+        const n = selectedTopics.length;
+        $('startBtn').disabled = n < MIN_TOPICS;
+        if (n < MIN_TOPICS) $('selectMsg').textContent = `Selected ${n} of ${MIN_TOPICS}–${MAX_TOPICS}. Pick at least ${MIN_TOPICS}. You'll do them in the order you click.`;
+        else $('selectMsg').textContent = `Selected ${n}. You'll do them in the order shown on the badges. Ready when you are!`;
+    }
+
+    function beginSession() {
+        if (selectedTopics.length < MIN_TOPICS) return;
+        topicIndex = 0;
+        startTopic(selectedTopics[0]);
+    }
+
+    // ===================== RANKING SCREEN =====================
+    function progressText() {
+        return `Topic ${topicIndex + 1} of ${selectedTopics.length}`;
+    }
+
+    function startTopic(topicId) {
+        currentTopic = topicId;
+        currentData = {};
+        const t = TOPICS[topicId];
+
+        $('rankProgress').textContent = progressText();
+        $('rankTitle').textContent = `${t.emoji} ${t.title}`;
+        $('rankSubtitle').textContent = t.rankSubtitle;
+
+        buildZones(t.items.length);
+        $('naZone').querySelector('.rank-items').innerHTML = '';
+
+        const pool = $('storesPool');
+        pool.innerHTML = '';
+        t.items.forEach(item => pool.appendChild(buildItem(item)));
+
+        showScreen('rankingScreen');
+    }
+
+    function buildZones(n) {
+        const main = $('zonesMain');
+        main.innerHTML = '';
+        const twoCol = n > 8;
+        main.classList.toggle('two-col', twoCol);
+        if (twoCol) main.style.setProperty('--rows', Math.ceil(n / 2));
+        for (let i = 1; i <= n; i++) {
+            const zone = document.createElement('div');
+            zone.className = 'rank-zone';
+            zone.dataset.rank = i;
+            const header = document.createElement('div');
+            header.className = 'rank-header';
+            const num = document.createElement('div');
+            num.className = 'rank-number';
+            num.textContent = i;
+            header.appendChild(num);
+            if (i === 1 || i === n) {
+                const lab = document.createElement('span');
+                lab.style.fontWeight = 'bold';
+                lab.textContent = i === 1 ? 'Best' : 'Worst';
+                header.appendChild(lab);
+            }
+            const box = document.createElement('div');
+            box.className = 'rank-items';
+            zone.appendChild(header);
+            zone.appendChild(box);
+            attachZoneListeners(zone);
+            main.appendChild(zone);
+        }
+    }
+
+    function attachZoneListeners(zone) {
+        zone.addEventListener('dragover', handleDragOver);
+        zone.addEventListener('drop', handleDrop);
+        zone.addEventListener('dragleave', handleDragLeave);
+    }
+
+    function buildItem(item) {
+        const div = document.createElement('div');
+        div.className = 'store-item';
+        div.draggable = true;
+        div.dataset.store = item.id;
+        div.style.borderLeftColor = item.color;
+        const name = document.createElement('div');
+        name.className = 'store-name';
+        name.textContent = item.name;
+        name.style.color = item.color;
+        div.appendChild(name);
+        if (item.note) {
+            const note = document.createElement('div');
+            note.className = 'store-note';
+            note.textContent = item.note;
+            div.appendChild(note);
+        }
+        div.addEventListener('dragstart', handleDragStart);
+        div.addEventListener('dragend', handleDragEnd);
+        div.addEventListener('click', handleItemClick);
+        return div;
+    }
+
+    function handleDragStart(e) {
+        draggedElement = this;
+        this.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', this.dataset.store);
+    }
+    function handleDragEnd() {
+        this.classList.remove('dragging');
+        document.querySelectorAll('.rank-zone').forEach(z => z.classList.remove('drag-over'));
+    }
+    function handleDragOver(e) {
+        e.preventDefault();
+        if (this.classList.contains('rank-zone')) this.classList.add('drag-over');
+    }
+    function handleDragLeave() {
+        if (this.classList.contains('rank-zone')) this.classList.remove('drag-over');
+    }
+    function handleDrop(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!draggedElement) return;
+        if (this.classList.contains('rank-zone')) {
+            this.classList.remove('drag-over');
+            this.querySelector('.rank-items').appendChild(draggedElement);
+        } else if (this.id === 'storesPool') {
+            this.appendChild(draggedElement);
+        }
+    }
+
+    // Click an item in the pool -> goes to the next empty numbered rank
+    function handleItemClick() {
+        if (this.parentElement.id !== 'storesPool') return;
+        const zones = document.querySelectorAll('#zonesMain .rank-zone');
+        for (const zone of zones) {
+            const box = zone.querySelector('.rank-items');
+            if (box.children.length === 0) { box.appendChild(this); return; }
+        }
+        zones[0].querySelector('.rank-items').appendChild(this); // all full -> rank 1
+    }
+
+    // Static listeners (pool + N/A zone)
+    (function initStaticZones() {
+        attachZoneListeners($('naZone'));
+        const pool = $('storesPool');
+        pool.addEventListener('dragover', e => e.preventDefault());
+        pool.addEventListener('drop', handleDrop);
+    })();
+
+    // ===================== FREQUENCY SCREEN =====================
+    function goToFrequency() {
+        if ($('storesPool').children.length > 0) {
+            alert('Please place every option in a numbered rank or in "Not Familiar / N/A" before continuing.');
+            return;
+        }
+        const t = TOPICS[currentTopic];
+        const old = currentData;
+        currentData = {};
+
+        document.querySelectorAll('#zonesMain .rank-zone, #naZone').forEach(zone => {
+            const rank = zone.dataset.rank;
+            zone.querySelectorAll('.store-item').forEach(item => {
+                const id = item.dataset.store;
+                currentData[id] = {
+                    name: item.querySelector('.store-name').textContent,
+                    rank: rank === 'na' ? null : parseInt(rank, 10),
+                    freq: old[id] ? old[id].freq : 0
+                };
+            });
+        });
+
+        $('freqProgress').textContent = progressText();
+        $('freqSubtitle').textContent = t.freqSubtitle;
+        const form = $('frequencyForm');
+        form.innerHTML = '';
+        const ranked = Object.entries(currentData)
+            .filter(([, d]) => d.rank !== null)
+            .sort((a, b) => a[1].rank - b[1].rank);
+
+        if (ranked.length < 3) {
+            const p = document.createElement('p');
+            p.style.cssText = 'text-align:center;color:#666;';
+            p.textContent = 'You need to rank at least 3 options to see a correlation. Go back and rank a few more (or put fewer in "Not Familiar / N/A").';
+            form.appendChild(p);
+        }
+        ranked.forEach(([id, d]) => {
+            const row = document.createElement('div');
+            row.className = 'frequency-item';
+            const label = document.createElement('label');
+            label.textContent = `#${d.rank}  ${d.name}`;
+            const input = document.createElement('input');
+            input.type = 'number';
+            input.min = '0';
+            input.value = d.freq || 0;
+            input.className = 'frequency-input';
+            input.dataset.store = id;
+            row.appendChild(label);
+            row.appendChild(input);
+            form.appendChild(row);
+        });
+
+        showScreen('frequencyScreen');
+    }
+
+    // ===================== RESULTS SCREEN =====================
+    function showResults() {
+        const t = TOPICS[currentTopic];
+
+        document.querySelectorAll('.frequency-input').forEach(input => {
+            currentData[input.dataset.store].freq = Math.max(0, parseInt(input.value, 10) || 0);
+        });
+
+        const ranked = Object.values(currentData).filter(d => d.rank !== null);
+
+        $('resultsProgress').textContent = progressText();
+        $('resultsTitle').textContent = `📈 Your Results: ${t.label}`;
+        $('freqResultsTitle').textContent = t.freqTitle;
+
+        const rr = $('rankingResults'); rr.innerHTML = '';
+        [...ranked].sort((a, b) => a.rank - b.rank).forEach(d => {
+            const row = document.createElement('div');
+            row.className = 'result-row';
+            const s = document.createElement('span');
+            s.textContent = `#${d.rank} ${d.name}`;
+            row.appendChild(s);
+            rr.appendChild(row);
+        });
+
+        const fr = $('frequencyResults'); fr.innerHTML = '';
+        [...ranked].sort((a, b) => b.freq - a.freq).forEach(d => {
+            const row = document.createElement('div');
+            row.className = 'result-row';
+            const a = document.createElement('span'); a.textContent = d.name;
+            const b = document.createElement('span'); b.textContent = `${d.freq} ${t.unit}`;
+            row.appendChild(a); row.appendChild(b);
+            fr.appendChild(row);
+        });
+
+        const r = calculateCorrelation(ranked);
+        const valid = r !== null;
+        const r2 = valid ? r * r : null;
+        const prev = rounds[currentTopic];
+
+        rounds[currentTopic] = {
+            r, r2, valid,
+            reasons: prev ? prev.reasons : { 1: '', 2: '', 3: '' },
+            submitted: prev ? prev.submitted : false
+        };
+
+        if (valid) {
+            $('correlationValue').textContent = r.toFixed(3);
+            $('rSquaredValue').textContent = r2.toFixed(3);
+            $('correlationText').textContent = interpretCorrelation(r);
+            $('varianceExplained').textContent =
+                `Only ${Math.round(r2 * 100)}% of the variance in your ${t.behavior} is explained by your attitudes towards these ${t.noun}.`;
+        } else {
+            $('correlationValue').textContent = 'n/a';
+            $('rSquaredValue').textContent = 'n/a';
+            $('correlationText').textContent =
+                'A correlation could not be calculated (you need at least 3 ranked options, and your frequencies cannot all be identical).';
+            $('varianceExplained').textContent = '';
+        }
+
+        const weak = valid && r < 0.5;
+        $('weakCorrelationInfo').style.display = weak ? 'block' : 'none';
+        $('reasonsSection').style.display = weak ? 'block' : 'none';
+        $('reasonsQuestion').textContent = t.reasonsQuestion;
+
+        const saved = rounds[currentTopic];
+        $('reason1').value = saved.reasons[1];
+        $('reason2').value = saved.reasons[2];
+        $('reason3').value = saved.reasons[3];
+        $('submitConfirmation').style.display = saved.submitted ? 'block' : 'none';
+
+        const isLast = topicIndex >= selectedTopics.length - 1;
+        $('nextBtn').textContent = isLast
+            ? 'See My Summary →'
+            : `Next Topic: ${TOPICS[selectedTopics[topicIndex + 1]].label} →`;
+
+        showScreen('resultsScreen');
+    }
+
+    // Pearson r between rank and frequency, sign flipped so that
+    // ranking an option higher (lower number) and using it more = positive.
+    function calculateCorrelation(list) {
+        const n = list.length;
+        if (n < 3) return null;
+        const x = list.map(d => d.rank);
+        const y = list.map(d => d.freq);
+        const mx = x.reduce((a, b) => a + b, 0) / n;
+        const my = y.reduce((a, b) => a + b, 0) / n;
+        let sxy = 0, sxx = 0, syy = 0;
+        for (let i = 0; i < n; i++) {
+            sxy += (x[i] - mx) * (y[i] - my);
+            sxx += (x[i] - mx) ** 2;
+            syy += (y[i] - my) ** 2;
+        }
+        if (sxx === 0 || syy === 0) return null;
+        return -(sxy / Math.sqrt(sxx * syy));
+    }
+
+    function interpretCorrelation(r) {
+        const a = Math.abs(r);
+        if (a >= 0.7) {
+            return r > 0
+                ? 'Strong positive correlation! You use your favorites the most. ⭐'
+                : 'Strong negative correlation. You rarely use your favorites! 🤔';
+        } else if (a >= 0.4) {
+            return r > 0
+                ? 'Moderate positive correlation. You tend to use the options you rank higher. 👍'
+                : "Moderate negative correlation. Your actions don't match your preferences.";
+        }
+        return "Weak correlation. Your habits don't align much with your rankings.";
+    }
+
+    // ===================== NAVIGATION BETWEEN TOPICS =====================
+    function nextTopic() {
+        const rd = rounds[currentTopic];
+        const reasonsShown = $('reasonsSection').style.display === 'block';
+        if (reasonsShown && rd && !rd.submitted) {
+            if (!confirm("You haven't submitted your reasons for this topic yet. Continue anyway?")) return;
+        }
+        if (topicIndex >= selectedTopics.length - 1) {
+            showSummary();
+        } else {
+            topicIndex++;
+            startTopic(selectedTopics[topicIndex]);
+        }
+    }
+
+    function showSummary() {
+        const box = $('summaryRounds');
+        box.innerHTML = '';
+        const validRs = [];
+
+        selectedTopics.forEach(id => {
+            const t = TOPICS[id];
+            const rd = rounds[id];
+            if (!rd) return;
+            const card = document.createElement('div');
+            card.className = 'summary-round';
+            const h = document.createElement('h3');
+            h.textContent = `${t.emoji} ${t.label}`;
+            card.appendChild(h);
+
+            const stats = document.createElement('div');
+            stats.className = 'summary-stats';
+            const a = document.createElement('span');
+            a.textContent = rd.valid ? `r = ${rd.r.toFixed(3)}` : 'r = n/a';
+            const b = document.createElement('span');
+            b.textContent = rd.valid ? `R² = ${rd.r2.toFixed(3)}` : 'R² = n/a';
+            stats.appendChild(a); stats.appendChild(b);
+            card.appendChild(stats);
+
+            if (rd.valid) {
+                validRs.push(rd.r);
+                const p = document.createElement('p');
+                p.textContent = `Only ${Math.round(rd.r2 * 100)}% of the variance in your ${t.behavior} is explained by your attitudes towards these ${t.noun}.`;
+                card.appendChild(p);
+            }
+
+            const reasons = [1, 2, 3].map(k => rd.reasons[k]).filter(x => x && x.trim());
+            if (reasons.length) {
+                const lab = document.createElement('p');
+                lab.style.cssText = 'margin-top:10px;font-weight:600;color:#555;';
+                lab.textContent = 'Your reasons:';
+                card.appendChild(lab);
+                const ul = document.createElement('ul');
+                ul.className = 'summary-reasons';
+                reasons.forEach(x => {
+                    const li = document.createElement('li');
+                    li.textContent = x;
+                    ul.appendChild(li);
+                });
+                card.appendChild(ul);
+            }
+            box.appendChild(card);
+        });
+
+        const avgBox = $('summaryAvgBox');
+        if (validRs.length >= 2) {
+            const avg = validRs.reduce((a, b) => a + b, 0) / validRs.length;
+            $('avgR').textContent = avg.toFixed(3);
+            $('avgText').textContent = interpretCorrelation(avg);
+            avgBox.style.display = 'block';
+        } else {
+            avgBox.style.display = 'none';
+        }
+
+        showScreen('summaryScreen');
+    }
+
+    // ===================== REASONS / SUBMISSION =====================
+    function submitReasons() {
+        const reasons = {
+            1: $('reason1').value,
+            2: $('reason2').value,
+            3: $('reason3').value
+        };
+        const rd = rounds[currentTopic];
+        rd.reasons = reasons;
+        rd.submitted = true;
+
+        saveReasonsLocally(currentTopic, rd.r, reasons);
+
+        if (QUALTRICS_URL !== QUALTRICS_PLACEHOLDER) {
+            const params = new URLSearchParams({
+                topic: currentTopic,
+                r: rd.valid ? rd.r.toFixed(3) : '',
+                reason1: reasons[1],
+                reason2: reasons[2],
+                reason3: reasons[3]
+            });
+            const sep = QUALTRICS_URL.includes('?') ? '&' : '?';
+            window.open(`${QUALTRICS_URL}${sep}${params.toString()}`, '_blank');
+        }
+        $('submitConfirmation').style.display = 'block';
+    }
+
+    function saveReasonsLocally(topic, r, reasons) {
+        try {
+            const list = JSON.parse(localStorage.getItem('attitudeBehaviorResponses') || '[]');
+            list.push({
+                topic, r: r === null ? null : Number(r.toFixed(3)),
+                reason1: reasons[1], reason2: reasons[2], reason3: reasons[3],
+                timestamp: new Date().toISOString()
+            });
+            localStorage.setItem('attitudeBehaviorResponses', JSON.stringify(list));
+        } catch (err) {
+            console.error('Could not save locally:', err);
+        }
+    }
+
+    // Instructor helpers (browser console, same browser only)
+    window.viewAllResponses = function () {
+        const list = JSON.parse(localStorage.getItem('attitudeBehaviorResponses') || '[]');
+        if (!list.length) { console.log('No responses yet.'); return; }
+        list.forEach((x, i) => {
+            console.log(`--- Response ${i + 1} [${x.topic}] r=${x.r} (${x.timestamp}) ---`);
+            console.log('1:', x.reason1); console.log('2:', x.reason2); console.log('3:', x.reason3);
+        });
+    };
+    window.clearAllResponses = function () {
+        if (confirm('Clear all locally stored responses?')) {
+            localStorage.removeItem('attitudeBehaviorResponses');
+        }
+    };
+
+    // ===================== RESET =====================
+    function resetAll() {
+        if (!confirm('Start over? Your current results and reasons on this page will be cleared.')) return;
+        Object.keys(rounds).forEach(k => delete rounds[k]);
+        selectedTopics = [];
+        topicIndex = 0;
+        currentTopic = null;
+        currentData = {};
+        updateSelectionUI();
+        showScreen('introScreen');
+    }
+
+    // ===================== INIT =====================
+    renderTopicCards();
+</script>
+</body>
+</html>
